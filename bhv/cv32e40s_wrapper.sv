@@ -579,6 +579,7 @@ endgenerate
     core_i.load_store_unit_i.data_obi_i
     cv32e40s_data_obi_interface_sva
       data_obi_sva( .m_c_obi_data_if (core_i.m_c_obi_data_if), // SVA monitor modport cannot connect to a master modport
+      .trans_i          (core_i.m_c_obi_data_if.req_payload),
       .gntpar_err_q     (core_i.load_store_unit_i.data_obi_i.secure.integrity_fifo_i.gntpar_err_q),
       .resp_is_store    (core_i.load_store_unit_i.data_obi_i.secure.integrity_fifo_i.resp_is_store),
                     .*);
