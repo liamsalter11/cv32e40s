@@ -45,6 +45,7 @@ module cv32e40s_alert
    input logic      itf_int_err_i,
    input logic      itf_prot_err_i,
    input logic      lfsr_lockup_i,
+   input logic      lsu_retry_i,
 
    // Alert outputs
    output logic     alert_minor_o,
@@ -58,7 +59,8 @@ module cv32e40s_alert
     end else begin
       // Minor Alert
       alert_minor_o <=  ctrl_fsm_i.exception_alert_minor || // Trigger condtion constructed in controller FSM
-                        lfsr_lockup_i;                      // LFSR lockup
+                        lfsr_lockup_i                    || // LFSR lockup
+                        lsu_retry_i;                        // Failed load is being retried
     end
   end
 
