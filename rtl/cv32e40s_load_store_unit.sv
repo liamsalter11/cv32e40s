@@ -92,6 +92,8 @@ module cv32e40s_load_store_unit import cv32e40s_pkg::*;
   output logic        integrity_err_o,
   output logic        protocol_err_o,
 
+  output logic        retry_o,
+
   input xsecure_ctrl_t   xsecure_ctrl_i
 );
 
@@ -797,6 +799,7 @@ module cv32e40s_load_store_unit import cv32e40s_pkg::*;
 
     .integrity_err_o    ( integrity_err_obi ),
     .protocol_err_o     ( protocol_err_obi  ),
+    .retry_o            ( retry_o           ),
 
     .xsecure_ctrl_i     ( xsecure_ctrl_i    ),
     .m_c_obi_data_if    ( m_c_obi_data_if   )

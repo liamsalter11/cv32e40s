@@ -317,6 +317,7 @@ module cv32e40s_core import cv32e40s_pkg::*;
   logic        protocol_err_if;
   logic        lsu_integrity_err;
   logic        lsu_protocol_err;
+  logic        lsu_retry;
 
   // Minor Alert Triggers
   logic        lfsr_lockup;
@@ -500,6 +501,7 @@ module cv32e40s_core import cv32e40s_pkg::*;
        .itf_int_err_i       ( itf_int_err       ),
        .itf_prot_err_i      ( itf_prot_err      ),
        .lfsr_lockup_i       ( lfsr_lockup       ),
+       .lsu_retry_i         ( lsu_retry         ),
 
        // Trigger Outputs
        .alert_minor_o       ( alert_minor_o     ),
@@ -810,6 +812,7 @@ module cv32e40s_core import cv32e40s_pkg::*;
 
     .integrity_err_o       ( lsu_integrity_err  ),
     .protocol_err_o        ( lsu_protocol_err   ),
+    .retry_o               ( lsu_retry          ),
 
     .xsecure_ctrl_i        ( xsecure_ctrl       )
 );

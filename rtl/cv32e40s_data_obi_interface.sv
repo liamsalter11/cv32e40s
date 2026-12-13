@@ -39,7 +39,8 @@ module cv32e40s_data_obi_interface
   import cv32e40s_pkg::*;
 #(
   parameter int unsigned  MAX_OUTSTANDING   = 2,
-  parameter int unsigned  WATCHDOG_TIMEOUT  = 256
+  parameter int unsigned  WATCHDOG_TIMEOUT  = 256,
+  parameter bit           RETRY_ENABLE      = 1
 ) (
   input logic clk,
   input logic rst_n,
@@ -55,6 +56,7 @@ module cv32e40s_data_obi_interface
 
   output logic integrity_err_o,
   output logic protocol_err_o,
+  output logic retry_o,         // A failed load is being retried
 
   input xsecure_ctrl_t xsecure_ctrl_i,
 
@@ -76,6 +78,14 @@ module cv32e40s_data_obi_interface
 
   obi_data_resp_t resp, resp_ecc;
 
+  // Load retry
+  logic retry_block;  // New requests are blocked
+  logic retry_req;    // Retry request replaces the incoming transaction
+  logic retry_start;  // Current response is dropped, a retry is issued
+
+  obi_data_req_t retry_trans;
+
+  assign retry_o = retry_start;
 
   //////////////////////////////////////////////////////////////////////////////
   // OBI R Channel
@@ -85,7 +95,8 @@ module cv32e40s_data_obi_interface
   // interface (resp_*). It is assumed that the consumer of the transaction response
   // is always receptive when resp_valid_o = 1 (otherwise a response would get dropped)
 
-  assign resp_valid_o = m_c_obi_data_if.s_rvalid.rvalid;
+  // Response that triggers a retry is dropped
+  assign resp_valid_o = m_c_obi_data_if.s_rvalid.rvalid & ~retry_start;
 
   always_comb begin
     if (SECURE) begin : integrity
@@ -93,7 +104,7 @@ module cv32e40s_data_obi_interface
       resp.integrity = integrity_resp;
 
       resp_o               = resp_ecc;
-      resp_o.integrity_err = rvalidpar_err_resp | gntpar_err_resp | ecc_err_resp;
+      resp_o.integrity_err = rvalidpar_err_resp | gntpar_err_resp | (ecc_err_resp & ~retry_start);
     end else begin : no_integrity
       resp = '0;
 
@@ -110,8 +121,9 @@ module cv32e40s_data_obi_interface
   // If the incoming transaction itself is stable, then it satisfies the OBI protocol
   // and signals can be passed to/from OBI directly.
   always_comb begin
-    m_c_obi_data_if.s_req.req   = trans_valid_i;
-    m_c_obi_data_if.req_payload = trans_i;
+    // While a retry is blocking or issuing, new transactions are not accepted
+    m_c_obi_data_if.s_req.req   = (trans_valid_i & ~retry_block) | retry_req;
+    m_c_obi_data_if.req_payload = retry_req ? retry_trans : trans_i;
 
     // Integrity
     m_c_obi_data_if.req_payload.achk = {
@@ -131,7 +143,7 @@ module cv32e40s_data_obi_interface
     };
   end
 
-  assign trans_ready_o = m_c_obi_data_if.s_gnt.gnt;
+  assign trans_ready_o = m_c_obi_data_if.s_gnt.gnt & ~retry_block;
 
   assign m_c_obi_data_if.s_req.reqpar = !m_c_obi_data_if.s_req.req;
 
@@ -176,8 +188,8 @@ module cv32e40s_data_obi_interface
         .gntpar_err_i(gntpar_err),
 
         // Transaction inputs
-        .trans_integrity_i(trans_i.integrity),
-        .trans_we_i       (trans_i.we),
+        .trans_integrity_i(m_c_obi_data_if.req_payload.integrity),
+        .trans_we_i       (m_c_obi_data_if.req_payload.we),
 
         // Xsecure
         .xsecure_ctrl_i(xsecure_ctrl_i),
@@ -216,17 +228,50 @@ module cv32e40s_data_obi_interface
         .err_o      (ecc_err_resp)
       );
 
+      if (RETRY_ENABLE) begin : g_retry
+        cv32e40s_obi_retry
+        #(
+          .MAX_OUTSTANDING(MAX_OUTSTANDING)
+        ) retry_i (
+          .clk            (clk),
+          .rst_n          (rst_n),
+          .enable_i       (xsecure_ctrl_i.cpuctrl.integrity),
+          .trans_valid_i  (trans_valid_i),
+          .trans_i        (trans_i),
+          .obi_gnt_i      (m_c_obi_data_if.s_gnt.gnt),
+          .obi_rvalid_i   (m_c_obi_data_if.s_rvalid.rvalid),
+          // Uncorrectable ECC error or bus error after possible ECC correction
+          .resp_fail_i    (ecc_err_resp | resp_ecc.err[0]),
+          .resp_no_retry_i(rvalidpar_err_resp | gntpar_err_resp),
+          .block_o        (retry_block),
+          .retry_req_o    (retry_req),
+          .retry_trans_o  (retry_trans),
+          .retry_start_o  (retry_start)
+        );
+      end else begin : g_no_retry
+        assign retry_block = 1'b0;
+        assign retry_req   = 1'b0;
+        assign retry_trans = '0;
+        assign retry_start = 1'b0;
+      end
+
       // Checking rvalid parity
       // alert_major_o will go high immediately
       assign rvalidpar_err_resp = (m_c_obi_data_if.s_rvalid.rvalid == m_c_obi_data_if.s_rvalid.rvalidpar);
 
-      assign integrity_err_o = rvalidpar_err_resp | gntpar_err | ecc_err_resp;
+      assign integrity_err_o = rvalidpar_err_resp | gntpar_err | (ecc_err_resp & ~retry_start);
       assign protocol_err_o  = protocol_err | wd_timeout;
 
     end else begin : no_secure
       assign integrity_err_o = 1'b0;
       assign protocol_err_o  = wd_timeout;
       assign resp_ecc = '0;
+
+      // No retry without SECURE
+      assign retry_block = 1'b0;
+      assign retry_req   = 1'b0;
+      assign retry_trans = '0;
+      assign retry_start = 1'b0;
     end
   endgenerate
 
