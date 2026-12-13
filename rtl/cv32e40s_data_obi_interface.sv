@@ -35,11 +35,12 @@
 //                                                                            //
 ////////////////////////////////////////////////////////////////////////////////
 
-module cv32e40s_data_obi_interface import cv32e40s_pkg::*;
+module cv32e40s_data_obi_interface
+  import cv32e40s_pkg::*;
 #(
-    parameter int unsigned  MAX_OUTSTANDING   = 2
- )
-(
+  parameter int unsigned  MAX_OUTSTANDING   = 2,
+  parameter int unsigned  WATCHDOG_TIMEOUT  = 256
+) (
   input logic clk,
   input logic rst_n,
 
@@ -71,6 +72,7 @@ module cv32e40s_data_obi_interface import cv32e40s_pkg::*;
   logic integrity_resp;
 
   logic protocol_err; // Set if rvalid arrives when no outstanding transactions are active
+  logic wd_timeout;
 
   obi_data_resp_t resp, resp_ecc;
 
@@ -137,6 +139,17 @@ module cv32e40s_data_obi_interface import cv32e40s_pkg::*;
   /////////////////
   // Integrity
   /////////////////
+  cv32e40s_obi_watchdog #(
+    .MAX_OUTSTANDING(MAX_OUTSTANDING),
+    .TIMEOUT        (WATCHDOG_TIMEOUT)
+  ) watchdog_i (
+    .clk         (clk),
+    .rst_n       (rst_n),
+    .obi_req_i   (m_c_obi_data_if.s_req.req),
+    .obi_gnt_i   (m_c_obi_data_if.s_gnt.gnt),
+    .obi_rvalid_i(m_c_obi_data_if.s_rvalid.rvalid),
+    .timeout_o   (wd_timeout)
+  );
 
   generate
     if (SECURE) begin : secure
@@ -208,11 +221,11 @@ module cv32e40s_data_obi_interface import cv32e40s_pkg::*;
       assign rvalidpar_err_resp = (m_c_obi_data_if.s_rvalid.rvalid == m_c_obi_data_if.s_rvalid.rvalidpar);
 
       assign integrity_err_o = rvalidpar_err_resp | gntpar_err | ecc_err_resp;
-      assign protocol_err_o  = protocol_err;
+      assign protocol_err_o  = protocol_err | wd_timeout;
 
     end else begin : no_secure
       assign integrity_err_o = 1'b0;
-      assign protocol_err_o  = 1'b0;
+      assign protocol_err_o  = wd_timeout;
       assign resp_ecc = '0;
     end
   endgenerate
